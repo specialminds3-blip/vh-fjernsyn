@@ -53,10 +53,55 @@
  #status{font-size:13px;margin:4px 0;min-height:0;overflow-wrap:anywhere}
  dialog{max-height:90dvh}
 }
-</style></head><body><div id="sharedHeader"></div><main><header id="fallbackHeader"><button id="back">⌂<br>Tilbage</button><h1>Fjernsyn</h1><button id="logo" aria-label="Vores Hverdag, administration ved tre tryk"><img src="../vh-faelles/vh-logo.png" alt="VH" style="width:50px;height:50px;object-fit:contain"></button></header><div class="tv-layout"><video id="video" controls playsinline preload="none"></video><div class="tv-controls"><div class="channels" id="channels"></div><button id="stop">SLUK</button><button id="returnAdmin" hidden>Tilbage til administration</button><p id="status" role="status">Vælg en kanal</p><button id="readChannels" type="button" aria-pressed="false">🔊 Læs kanaler</button></div></div></main><dialog id="admin"><h2>Vælg TV-kanaler</h2><p>Vælg op til 8 kanaler. Nye kanaler skal testes.</p><form id="settings"><div id="list"></div><button type="button" id="add">＋ Tilføj kanal</button><p id="notice" role="status"></p><button>Gem og luk</button><button type="button" id="close">Annuller</button></form><p>VH Fjernsyn 1.3.4</p></dialog><script>
+</style><style>
+#admin .station{border:1px solid #cbd6df;border-radius:12px;padding:6px;margin:6px 0;background:#fff}
+#admin .station-row{display:flex;align-items:center;gap:4px;min-height:44px}
+#admin .station-row input[type=checkbox]{flex:0 0 24px;width:24px;height:24px;margin:0 4px;accent-color:#246b8e;cursor:pointer}
+#admin .station-row button{margin:0;min-height:44px;padding:8px;font-size:16px}
+#admin .station-toggle{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:4px;text-align:left;background:transparent;color:#244b5a;overflow-wrap:anywhere}
+#admin .station-toggle .channel-name{min-width:0}
+#admin .station-toggle .chevron{flex:none}
+#admin .station-row .move{background:#e8eef3;color:#244b5a;flex:none;min-width:36px}
+#admin .station-body{padding:10px 6px 4px;border-top:1px solid #dfe6ec;margin-top:6px}
+#admin .station-body label{margin:6px 0;font-weight:600}
+#admin .station-body input{border:1px solid #b5c5d0;border-radius:8px;min-width:0;width:100%;margin:5px 0 10px}
+#admin .station-body .delete{background:#a33b3b}
+#admin .station-body .candidate-note{color:#536b7d;font-size:13px;margin:8px 0;overflow-wrap:anywhere}
+#admin .station-body .channel-actions{display:flex;flex-wrap:wrap;gap:6px}
+#admin #notice{color:#9e3131;min-height:1.2em}
+#admin #enabledCount{font-size:14px;color:#536b7d;margin:6px 0}
+#admin .station-body[hidden]{display:none!important}
+#admin #settings > button{min-height:44px}
+</style></head><body><div id="sharedHeader"></div><main><header id="fallbackHeader"><button id="back">⌂<br>Tilbage</button><h1>Fjernsyn</h1><button id="logo" aria-label="Vores Hverdag, administration ved tre tryk"><img src="../vh-faelles/vh-logo.png" alt="VH" style="width:50px;height:50px;object-fit:contain"></button></header><div class="tv-layout"><video id="video" controls playsinline preload="none"></video><div class="tv-controls"><button id="returnAdmin" hidden>Tilbage til administration</button><div class="channels" id="channels"></div><button id="stop">SLUK</button><p id="status" role="status">Vælg en kanal</p><button id="readChannels" type="button" aria-pressed="false">🔊 Læs kanaler</button></div></div></main><dialog id="admin"><h2>Vælg TV-kanaler</h2><p>Vælg op til 8 kanaler med flueben. Tryk på kanalnavnet for at redigere eller teste. Nye kanaler er ikke verificeret.</p><p id="enabledCount"></p><form id="settings" novalidate><div id="list"></div><button type="button" id="add">＋ Tilføj kanal</button><p id="notice" role="status"></p><button>Gem og luk</button><button type="button" id="close">Annuller</button></form><p>VH Fjernsyn 1.3.5</p></dialog><script>
 const $=id=>document.getElementById(id), v=$('video'), status=$('status'), admin=$('admin');
 const base=[['DR1','https://drlivedr1hls.akamaized.net/hls/live/2113625/drlivedr1/master.m3u8'],['DR2','https://drlivedr2hls.akamaized.net/hls/live/2113623/drlivedr2/master.m3u8'],['DR Ramasjang','https://drlive03hls.akamaized.net/hls/live/2014190/drlive03/master.m3u8'],['Folketinget TV','https://cdnapi.kaltura.com/p/2158211/sp/327418300/playManifest/entryId/1_24gfa7qq/protocol/https/format/applehttp/a.m3u8'],['TV Syd+','https://cdn.jwplayer.com/live/broadcast/bcZFHqNK.m3u8']];
-let cfg=base.map(([name,url],i)=>({name,url,enabled:i<2}));try{const old=JSON.parse(localStorage.getItem('vh-tv-streams'));if(Array.isArray(old)&&old.length===2)old.forEach((url,i)=>{if(typeof url==='string'&&url.startsWith('https://'))cfg[i].url=url});const saved=JSON.parse(localStorage.getItem('vh-tv-channels-v2'));if(Array.isArray(saved)&&saved.length)cfg=saved}catch{}let draft,hls=null,current=null,retry=0,timer,token=0;
+// Kandidater fra offentlige kanallister. Ældre links kan være udløbet.
+// Ingen abonnementskanaler eller omgåelse af login/DRM.
+const candidates=[
+ {name:'DR Ramasjang (alternativ)',url:'https://drlive03texthls.akamaized.net/hls/live/2014191/drlive03text/master.m3u8',note:'Alternativ DR-stream. Test i Ramasjangs sendetid.'},
+ {name:'DR TVA Live',url:'',note:'Der findes en officiel livekanal, men en brugbar direkte HLS-adresse er endnu ikke fundet.'},
+ {name:'DR Tegnsprogskanal',url:'',note:'Direkte HLS-adresse mangler; kan ikke testes endnu.'},
+ {name:'TV2 Nord – Salto',url:'https://cdnapisec.kaltura.com/p/1956931/sp/195693100/playManifest/entryId/1_h9yfe7h2/protocol/https/format/applehttp/a.m3u8',note:'Ældre offentligt Kaltura-link; kan være udløbet.'},
+ {name:'TV MIDTVEST',url:'https://cdn-lt-live.tvmidtvest.dk/env/cluster-1-d.live.frp1/live/hls/p/1953371/e/1_9x5lzos9/tl/main/st/0/t/9MTEhotxVwKuatx1EVXdGg/index-s34.m3u8',note:'Ældre HLS-link; kan være udløbet.'},
+ {name:'TV2 Østjylland',url:'https://cdnapisec.kaltura.com/p/2102081/sp/2102081/playManifest/entryId/0_x4p3licd/flavorIds/0_pcvatr5k,0_aezqkdsi,0_dkeq429y,0_99pivdxs/deliveryProfileId/10552/protocol/https/format/applehttp/a.m3u8',note:'Ældre offentligt Kaltura-link; kan være udløbet.'},
+ {name:'TV2 Fyn',url:'https://cdn.jwplayer.com/live/broadcast/igp9r9oc.m3u8',note:'Forsøgsadresse: HLS-variant af en fundet JW Player MPEG-DASH-adresse. Ikke verificeret.'},
+ {name:'TV2 Øst',url:'https://cdn-lt-live.tveast.dk/env/cluster-1-e.live.nvp1/live/hls/p/1953381/e/0_zphj9q61/tl/main/st/0/t/THUB80e-ZMufZCE4pDhO0g/index-s32.m3u8',note:'Ældre HLS-link; kan være udløbet.'},
+ {name:'TV2 Kosmopol',url:'https://cdnapisec.kaltura.com/p/2045321/sp/204532100/playManifest/entryId/1_2kojfk4m/format/applehttp/protocol/https/uiConfId/32599481/a.m3u8',note:'Ældre link til den tidligere Lorry-kanal; kan være udløbet.'},
+ {name:'TV2 Bornholm',url:'https://livecdn.euw1-0005.jwplive.com/live/sites/J42OBHtp/media/vvNWt4O9/live.isml/.m3u8',note:'JW Player-adresse fra offentlig kanalliste. Skal testes.'},
+ {name:'TV Storbyen',url:'https://5eeb3940cfaa0.streamlock.net/webtv_live/_definst_/mp4:kanalnordvest/playlist.m3u8',note:'Ældre HLS-link; kan være udløbet.'},
+ {name:'Kanal Hovedstaden',url:'https://59b954022ec35.streamlock.net/liveTV2/smil:liveTVstream2.transcoder.smil/playlist.m3u8',note:'Ældre HLS-link; kan være udløbet.'},
+ {name:'KKR TV',url:'',note:'Kun en ældre RTMP-adresse fundet, som vores afspiller ikke understøtter.'}
+];
+let cfg=base.map(([name,url],i)=>({name,url,enabled:i<2}));try{const old=JSON.parse(localStorage.getItem('vh-tv-streams'));if(Array.isArray(old)&&old.length===2)old.forEach((url,i)=>{if(typeof url==='string'&&url.startsWith('https://'))cfg[i].url=url});const saved=JSON.parse(localStorage.getItem('vh-tv-channels-v2'));if(Array.isArray(saved)&&saved.length)cfg=saved}catch{}
+const CHANNELS_KEY='vh-tv-channels-v2', UPDATE_KEY='vh-tv-candidates-added-1.3.5';
+const normalizedName=name=>String(name||'').toLowerCase().replace(/[^a-z0-9æøå]/g,'').replace(/salto$/,'');
+function withCandidates(channels){
+ const out=channels.slice();for(const candidate of candidates)if(!out.some(c=>normalizedName(c.name)===normalizedName(candidate.name)||(candidate.url&&c.url===candidate.url)))out.push({...candidate,enabled:false});
+ return out;
+}
+// Tilføj kun én gang; kanaler brugeren senere sletter skal ikke komme igen.
+try{if(!localStorage.getItem(UPDATE_KEY)){cfg=withCandidates(cfg);localStorage.setItem(CHANNELS_KEY,JSON.stringify(cfg));localStorage.setItem(UPDATE_KEY,'1')}}catch{cfg=withCandidates(cfg)}
+let draft,expandedChannel=null,hls=null,current=null,retry=0,timer,token=0;
 /* ========= OPLÆSNING AF VALGTE TV-KANALER ========= */
 const readChannelsButton = $('readChannels');
 const radioSpeech = window.speechSynthesis;
@@ -204,7 +249,67 @@ function paint(){document.querySelectorAll('#channels button').forEach(b=>b.setA
 function render(){const root=$('channels');root.replaceChildren();cfg.forEach((c,i)=>{if(!c.enabled)return;const b=document.createElement('button');b.textContent=c.name;b.dataset.i=i;b.onclick=()=>start(c);root.append(b)});paint()}
 function start(c,again=false){stop();const t=token;current=c;if(!again)retry=0;paint();status.textContent='Åbner '+c.name+'…';const play=()=>v.play().catch(()=>{if(t===token)status.textContent='Tryk på afspilningsknappen på billedet.'});function fail(){if(t!==token)return;clearTimeout(timer);if(retry++<3){status.textContent='Genopretter forbindelsen…';timer=setTimeout(()=>start(c,true),3000)}else status.textContent='Kunne ikke afspille '+c.name+'. Tryk igen.'}if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=c.url;v.onerror=fail;play()}else if(window.Hls&&Hls.isSupported()){hls=new Hls();hls.on(Hls.Events.MANIFEST_PARSED,()=>{if(t===token)play()});hls.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal)fail()});hls.loadSource(c.url);hls.attachMedia(v)}else status.textContent='Browseren understøtter ikke HLS.'}
 v.addEventListener('playing',()=>{if(current){retry=0;clearTimeout(timer);status.textContent=current.name+' · Direkte'}});$('stop').onclick=stop;function returnToPortal(){try{if(admin.open)admin.close();stop()}catch(e){console.warn('Kunne ikke afslutte afspilning:',e)}finally{if(parent!==window)parent.postMessage({type:'VH_BACK'},location.origin);else if(history.length>1)history.back()}}$('back').onclick=returnToPortal;
-function edit(){const root=$('list');root.replaceChildren();draft.forEach((c,i)=>{const row=document.createElement('section');row.className='station';const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=c.enabled;check.onchange=()=>{if(check.checked&&draft.filter(x=>x.enabled).length>=8){check.checked=false;return}c.enabled=check.checked};label.append(check,' '+(c.name||'Ny kanal'));row.append(label);for(const [key,type] of [['name','text'],['url','url']]){const f=document.createElement('input');f.type=type;f.value=c[key];f.required=true;f.setAttribute('aria-label',key==='name'?'Kanalnavn':'Streamadresse');f.oninput=()=>c[key]=f.value;row.append(f)}for(const [name,fn,disabled] of [['↑',()=>{[draft[i-1],draft[i]]=[draft[i],draft[i-1]];edit()},i===0],['↓',()=>{[draft[i+1],draft[i]]=[draft[i],draft[i+1]];edit()},i===draft.length-1],['Test',()=>{if(!valid(c)){$('notice').textContent='Indtast navn og HTTPS-adresse';return}admin.close();$('returnAdmin').hidden=false;start({...c});},false],['Slet',()=>{draft.splice(i,1);edit()},false]]){const b=document.createElement('button');b.type='button';b.textContent=name;b.disabled=disabled;b.onclick=fn;row.append(b)}root.append(row)})}
-function valid(c){try{return !!c.name.trim()&&new URL(c.url).protocol==='https:'}catch{return false}}let taps=0,last=0;$('logo').onclick=()=>{const now=Date.now();taps=now-last<900?taps+1:1;last=now;if(taps===3){endChannelReading();taps=0;draft=structuredClone(cfg);$('notice').textContent='';edit();admin.showModal()}};$('returnAdmin').onclick=()=>{stop();$('returnAdmin').hidden=true;edit();admin.showModal()};$('add').onclick=()=>{draft.push({name:'',url:'',enabled:false});edit()};$('close').onclick=()=>admin.close();$('settings').onsubmit=e=>{e.preventDefault();if(!draft.every(valid)||!draft.some(c=>c.enabled)){$('notice').textContent='Vælg mindst én kanal og brug gyldige HTTPS-adresser.';return}try{localStorage.setItem('vh-tv-channels-v2',JSON.stringify(draft))}catch{$('notice').textContent='Kunne ikke gemme';return}admin.close();$('returnAdmin').hidden=true;try{stop()}catch(err){console.warn('Kunne ikke afslutte afspilning:',err)}cfg=draft;render()};render();
+function valid(c){try{return !!String(c.name||'').trim()&&new URL(c.url).protocol==='https:'}catch{return false}}
+function validSaved(c){return !!String(c.name||'').trim()&&(valid(c)||(!c.enabled&&!String(c.url||'').trim()))}
+function updateCount(){const n=draft.filter(x=>x.enabled).length;$('enabledCount').textContent=n+' af 8 kanaler valgt'}
+function edit(){
+ const root=$('list'),scroll=admin.scrollTop;root.replaceChildren();updateCount();
+ draft.forEach((c,i)=>{
+  const card=document.createElement('section');card.className='station';
+  const row=document.createElement('div');row.className='station-row';
+  const check=document.createElement('input');check.type='checkbox';check.checked=!!c.enabled;check.setAttribute('aria-label','Vis '+(c.name||'ny kanal'));
+  const toggle=document.createElement('button');toggle.type='button';toggle.className='station-toggle';toggle.setAttribute('aria-expanded',String(expandedChannel===c));
+  const title=document.createElement('span');title.className='channel-name';title.textContent=c.name||'Ny kanal';
+  const arrow=document.createElement('span');arrow.className='chevron';arrow.setAttribute('aria-hidden','true');arrow.textContent=expandedChannel===c?'▴':'▾';
+  toggle.append(title,arrow);toggle.onclick=()=>{expandedChannel=expandedChannel===c?null:c;edit()};
+  check.onchange=()=>{
+   if(check.checked&&!valid(c)){check.checked=false;expandedChannel=c;edit();$('notice').textContent='Indtast først kanalens navn og en HTTPS-streamadresse.';return}
+   if(check.checked&&draft.filter(x=>x.enabled).length>=8){check.checked=false;$('notice').textContent='Du kan højst vælge 8 kanaler.';return}
+   c.enabled=check.checked;updateCount();$('notice').textContent='';
+  };
+  row.append(check,toggle);
+  for(const [delta,label] of [[-1,'↑'],[1,'↓']]){
+   const btn=document.createElement('button');btn.type='button';btn.className='move';btn.textContent=label;btn.disabled=i+delta<0||i+delta>=draft.length;
+   btn.setAttribute('aria-label',(delta<0?'Flyt op: ':'Flyt ned: ')+(c.name||'Ny kanal'));
+   btn.onclick=()=>{[draft[i],draft[i+delta]]=[draft[i+delta],draft[i]];edit()};row.append(btn);
+  }
+  card.append(row);
+  if(expandedChannel===c){
+   const body=document.createElement('div');body.className='station-body';
+   for(const [key,label,type] of [['name','Kanalnavn','text'],['url','Streamadresse (HTTPS)','url']]){
+    const lab=document.createElement('label'),input=document.createElement('input');input.type=type;input.value=c[key]||'';lab.append(label,input);
+    input.oninput=()=>{c[key]=input.value;title.textContent=c.name||'Ny kanal';check.setAttribute('aria-label','Vis '+(c.name||'ny kanal'))};
+    body.append(lab);
+   }
+   if(c.note){const n=document.createElement('p');n.className='candidate-note';n.textContent=c.note;body.append(n)}
+   const actions=document.createElement('div');actions.className='channel-actions';
+   const test=document.createElement('button');test.type='button';test.textContent='▶ Test kanal';test.onclick=()=>{
+    if(!valid(c)){$('notice').textContent='Indtast navn og en gyldig HTTPS-streamadresse.';return}
+    $('notice').textContent='';admin.close();$('returnAdmin').hidden=false;start({...c});
+   };
+   const del=document.createElement('button');del.type='button';del.className='delete';del.textContent='Slet';del.onclick=()=>{
+    if(!confirm('Slet '+(c.name||'denne kanal')+' fra listen?'))return;
+    draft.splice(i,1);expandedChannel=null;edit();
+   };
+   actions.append(test,del);body.append(actions);card.append(body);
+  }
+  root.append(card);
+ });
+ admin.scrollTop=scroll;
+}
+let taps=0,last=0;
+$('logo').onclick=()=>{const now=Date.now();taps=now-last<900?taps+1:1;last=now;if(taps===3){endChannelReading();taps=0;draft=structuredClone(cfg);expandedChannel=null;$('notice').textContent='';edit();admin.showModal();admin.scrollTop=0}};
+$('returnAdmin').onclick=()=>{try{stop()}catch(e){}$('returnAdmin').hidden=true;edit();admin.showModal()};
+$('add').onclick=()=>{const c={name:'',url:'',enabled:false};draft.push(c);expandedChannel=c;edit();$('list').lastElementChild?.scrollIntoView({block:'nearest'})};
+$('close').onclick=()=>{expandedChannel=null;admin.close()};
+$('settings').onsubmit=e=>{
+ e.preventDefault();
+ const invalid=draft.find(c=>!validSaved(c));
+ if(invalid){expandedChannel=invalid;edit();$('notice').textContent='Alle kanaler skal have et navn; valgte kanaler skal have en gyldig HTTPS-streamadresse.';return}
+ const selected=draft.filter(c=>c.enabled).length;
+ if(selected<1||selected>8){$('notice').textContent='Vælg mindst én og højst 8 kanaler.';return}
+ try{localStorage.setItem(CHANNELS_KEY,JSON.stringify(draft))}catch{$('notice').textContent='Kunne ikke gemme';return}
+ admin.close();$('returnAdmin').hidden=true;try{stop()}catch(err){console.warn('Kunne ikke afslutte afspilning:',err)}cfg=draft;expandedChannel=null;render();
+};render();
 (function(){if(!window.VHHeader)return;try{const embedded=window.parent!==window;VHHeader.mount(document.getElementById('sharedHeader'),{title:'Fjernsyn',logoUrl:'../vh-faelles/vh-logo.png',onAdmin:()=>{const b=document.getElementById('logo');b.click();b.click();b.click()},onBack:embedded?returnToPortal:undefined});document.getElementById('fallbackHeader').hidden=true;if(embedded)window.parent.postMessage({type:'VH_HEADER_READY'},location.origin)}catch(e){document.getElementById('sharedHeader').replaceChildren()}})();
 </script></body></html>
